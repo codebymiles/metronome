@@ -1,0 +1,390 @@
+<form version="1.1" theme="dark">
+  <label>Schedule Overview</label>
+  <description>Review current schedule and generate proposed revised saved search schedule</description>
+  <init>
+    <set token="proposed_spl_tok">eval minute=mvrange(0, 60, interval_mins) | mvexpand minute | eval minute=minute+minute_group | where minute&lt;60 | stats sum(run_time) as run_time by minute | sort 0 minute</set>
+    <set token="current_spl_tok">fields - count | sort 0 minute</set>
+    <set token="proposed_y_axis_label">Total Search Run Time in Seconds</set>
+  </init>
+  <search id="current_base">
+    <query>index=_audit sourcetype=audittrail fully_completed_search=true fully_completed_search provenance=scheduler 
+| rex field=search_id "t_(?&lt;scheduled_time&gt;\d+)_" 
+| eval minute=strftime(scheduled_time, "%M"), hour=strftime(scheduled_time, "%H") 
+| stats count sum(total_run_time) as run_time by hour minute 
+| append 
+    [| makeresults count=60 
+    | streamstats count as minute 
+    | eval minute=minute-1 
+    | eval count=0] 
+| rex mode=sed field=minute "s/^0(.)/\1/g" 
+| stats max(count) as count max(run_time) as run_time by minute
+</query>
+    <earliest>$time_tok.earliest$</earliest>
+    <latest>$time_tok.latest$</latest>
+  </search>
+  <search id="reschedule_base">
+    <query>`metronome_rescheduler`</query>
+    <earliest>$time_tok.earliest$</earliest>
+    <latest>$time_tok.latest$</latest>
+  </search>
+  <fieldset submitButton="false" autoRun="true">
+    <input type="time" token="time_tok" searchWhenChanged="true">
+      <label>Lookback Period</label>
+      <default>
+        <earliest>-4h@m</earliest>
+        <latest>now</latest>
+      </default>
+    </input>
+    <input type="link" token="view_tok" searchWhenChanged="true">
+      <label>View</label>
+      <choice value="proposed">Proposed</choice>
+      <choice value="current">Current</choice>
+      <default>proposed</default>
+      <change>
+        <condition value="proposed">
+          <set token="show_proposed">true</set>
+          <unset token="show_current"></unset>
+        </condition>
+        <condition value="current">
+          <set token="show_current">true</set>
+          <unset token="show_proposed"></unset>
+        </condition>
+      </change>
+      <search>
+        <query>| makeresults</query>
+      </search>
+      <fieldForLabel>-</fieldForLabel>
+      <fieldForValue>-</fieldForValue>
+    </input>
+    <input type="link" token="measure_tok" searchWhenChanged="true">
+      <label>Measure by</label>
+      <choice value="run_time">Run Time</choice>
+      <choice value="search_volume">Search Volume</choice>
+      <default>run_time</default>
+      <change>
+        <condition match="$measure_tok$ == &quot;run_time&quot;">
+          <set token="proposed_spl_tok">eval minute=mvrange(0, 60, interval_mins) | mvexpand minute | eval minute=minute+minute_group | where minute&lt;60 | stats sum(run_time) as run_time by minute | sort 0 minute</set>
+          <set token="current_spl_tok">fields - count | sort 0 minute</set>
+          <set token="proposed_y_axis_label">Total Search Run Time in Seconds</set>
+          <set token="show_run_time">true</set>
+          <unset token="show_search_volume"></unset>
+        </condition>
+        <condition match="$measure_tok$ == &quot;search_volume&quot;">
+          <set token="proposed_spl_tok">eval minute=mvrange(0, 60, interval_mins) | mvexpand minute | eval minute=minute+minute_group | where minute&lt;60 | stats count by minute interval_mins | xyseries minute interval_mins count | sort 0 minute | table minute 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59</set>
+          <set token="current_spl_tok">fields - run_time | sort 0 minute</set>
+          <set token="proposed_y_axis_label">Searches per Minute by Interval</set>
+          <set token="show_search_volume">true</set>
+          <unset token="show_run_time"></unset>
+        </condition>
+      </change>
+      <search>
+        <query>| makeresults</query>
+      </search>
+      <fieldForLabel>-</fieldForLabel>
+      <fieldForValue>-</fieldForValue>
+    </input>
+  </fieldset>
+  <row depends="$show_current$,$show_search_volume$">
+    <panel>
+      <title>Current Searches per Minute Summary</title>
+      <single>
+        <title>Peak Searches per Minute</title>
+        <search base="current_base">
+          <query>stats max(count) as "Peak Searches per Minute"</query>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="refresh.display">progressbar</option>
+      </single>
+      <single>
+        <title>90th Perc. Searches per Minute</title>
+        <search base="current_base">
+          <query>stats p90(count) as "90th Perc. Searches per Minute"</query>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="refresh.display">progressbar</option>
+      </single>
+      <single>
+        <title>Average Searches per Minute</title>
+        <search base="current_base">
+          <query>stats avg(count) as "Average Searches per Minute"</query>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="rangeColors">["0x53a051","0x0877a6","0xf8be34","0xf1813f","0xdc4e41"]</option>
+        <option name="refresh.display">progressbar</option>
+      </single>
+    </panel>
+  </row>
+  <row depends="$show_proposed$,$show_search_volume$">
+    <panel>
+      <title>Proposed Searches per Minute Summary</title>
+      <single>
+        <title>Peak Searches per Minute</title>
+        <search base="reschedule_base">
+          <query>eval minute=mvrange(0, 60, interval_mins)
+| mvexpand minute
+| eval minute=minute+minute_group
+| where minute&lt;60
+| stats count by minute
+| stats max(count) as "Peak Searches per Minute"
+| eval _time=now()
+| append [search index=_audit sourcetype=audittrail fully_completed_search=true fully_completed_search provenance=scheduler
+| rex field=search_id "t_(?&lt;scheduled_time&gt;\d+)_"
+| eval minute=strftime(scheduled_time, "%M"), hour=strftime(scheduled_time, "%H") 
+| stats count by hour minute
+| append [| makeresults count=60 | streamstats count as minute | eval minute=minute-1 | eval count=0]
+| rex mode=sed field=minute "s/^0(.)/\1/g"
+| stats max(count) as count by minute | stats max(count) as "Peak Searches per Minute"
+| eval _time=now()-86400]
+| sort _time</query>
+        </search>
+        <option name="colorBy">trend</option>
+        <option name="colorMode">none</option>
+        <option name="drilldown">none</option>
+        <option name="rangeColors">["0x53a051","0x0877a6","0xf8be34","0xf1813f","0xdc4e41"]</option>
+        <option name="refresh.display">progressbar</option>
+        <option name="showSparkline">0</option>
+        <option name="trendColorInterpretation">inverse</option>
+        <option name="trendDisplayMode">percent</option>
+        <option name="useColors">1</option>
+      </single>
+      <single>
+        <title>90th Perc. Searches per Minute</title>
+        <search base="reschedule_base">
+          <query>eval minute=mvrange(0, 60, interval_mins)
+| mvexpand minute
+| eval minute=minute+minute_group
+| where minute&lt;60
+| stats count by minute
+| stats p90(count) as "90th Perc. Searches per Minute"
+| eval _time=now()
+| append [search index=_audit sourcetype=audittrail fully_completed_search=true fully_completed_search provenance=scheduler 
+| rex field=search_id "t_(?&lt;scheduled_time&gt;\d+)_" 
+| eval minute=strftime(scheduled_time, "%M"), hour=strftime(scheduled_time, "%H") 
+| stats count by hour minute 
+| append 
+    [| makeresults count=60 
+    | streamstats count as minute 
+    | eval minute=minute-1 
+    | eval count=0] 
+| rex mode=sed field=minute "s/^0(.)/\1/g" 
+| stats max(count) as count by minute 
+| stats p90(count) as "90th Perc. Searches per Minute"
+| eval _time=now()-86400]
+| sort _time</query>
+        </search>
+        <option name="colorBy">trend</option>
+        <option name="drilldown">none</option>
+        <option name="rangeColors">["0x53a051","0x0877a6","0xf8be34","0xf1813f","0xdc4e41"]</option>
+        <option name="refresh.display">progressbar</option>
+        <option name="showSparkline">0</option>
+        <option name="trendColorInterpretation">inverse</option>
+        <option name="trendDisplayMode">percent</option>
+        <option name="useColors">1</option>
+      </single>
+      <single>
+        <title>Average Searches per Minute</title>
+        <search base="reschedule_base">
+          <query>eval minute=mvrange(0, 60, interval_mins)
+| mvexpand minute
+| eval minute=minute+minute_group
+| where minute&lt;60
+| stats count by minute
+| stats avg(count) as "Average Searches per Minute"
+| eval _time=now()
+| append [search index=_audit sourcetype=audittrail fully_completed_search=true fully_completed_search provenance=scheduler
+| rex field=search_id "t_(?&lt;scheduled_time&gt;\d+)_"
+| eval minute=strftime(scheduled_time, "%M"), hour=strftime(scheduled_time, "%H") 
+| stats count by hour minute
+| stats max(count) as count by minute
+| stats avg(count) as "Average Searches per Minute"
+| eval _time=now()-86400]
+| sort _time</query>
+        </search>
+        <option name="colorBy">trend</option>
+        <option name="drilldown">none</option>
+        <option name="rangeColors">["0x53a051","0x0877a6","0xf8be34","0xf1813f","0xdc4e41"]</option>
+        <option name="refresh.display">progressbar</option>
+        <option name="showSparkline">0</option>
+        <option name="trendColorInterpretation">inverse</option>
+        <option name="trendDisplayMode">percent</option>
+        <option name="useColors">1</option>
+      </single>
+    </panel>
+  </row>
+  <row depends="$show_current$,$show_run_time$">
+    <panel>
+      <title>Current Search Run Time Total per Minute Summary</title>
+      <single>
+        <title>Peak Run Time per Minute (s)</title>
+        <search base="current_base">
+          <query>stats max(run_time) as "Peak Searches per Minute"</query>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="rangeColors">["0x53a051","0x0877a6","0xf8be34","0xf1813f","0xdc4e41"]</option>
+        <option name="refresh.display">progressbar</option>
+        <option name="underLabel">seconds</option>
+      </single>
+      <single>
+        <title>90th Perc. Run Time per Minute (s)</title>
+        <search base="current_base">
+          <query>stats p90(run_time) as "90th Perc. Searches per Minute"</query>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="rangeColors">["0x53a051","0x0877a6","0xf8be34","0xf1813f","0xdc4e41"]</option>
+        <option name="refresh.display">progressbar</option>
+        <option name="underLabel">seconds</option>
+      </single>
+      <single>
+        <title>Average Run Time per Minute (s)</title>
+        <search base="current_base">
+          <query>stats avg(run_time) as "Average Searches per Minute"</query>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="rangeColors">["0x53a051","0x0877a6","0xf8be34","0xf1813f","0xdc4e41"]</option>
+        <option name="refresh.display">progressbar</option>
+        <option name="underLabel">seconds</option>
+      </single>
+    </panel>
+  </row>
+  <row depends="$show_proposed$,$show_run_time$">
+    <panel>
+      <title>Proposed Search Run Time Total per Minute Summary</title>
+      <single>
+        <title>Peak Run Time per Minute (s)</title>
+        <search base="reschedule_base">
+          <query>eval minute=mvrange(0, 60, interval_mins)
+| mvexpand minute
+| eval minute=minute+minute_group
+| where minute&lt;60
+| stats sum(run_time) as run_time by minute 
+| stats max(run_time) as "Peak Run Time per Minute"
+| eval _time=now()
+| append [search index=_audit sourcetype=audittrail fully_completed_search=true fully_completed_search provenance=scheduler 
+| rex field=search_id "t_(?&lt;scheduled_time&gt;\d+)_" 
+| eval minute=strftime(scheduled_time, "%M"), hour=strftime(scheduled_time, "%H") 
+| stats sum(total_run_time) as run_time by hour minute 
+| stats max(run_time) as "Peak Run Time per Minute"
+| eval _time=now()-86400 ]
+| sort _time</query>
+        </search>
+        <option name="colorBy">trend</option>
+        <option name="colorMode">none</option>
+        <option name="drilldown">none</option>
+        <option name="rangeColors">["0x53a051","0x0877a6","0xf8be34","0xf1813f","0xdc4e41"]</option>
+        <option name="refresh.display">progressbar</option>
+        <option name="showSparkline">0</option>
+        <option name="trendColorInterpretation">inverse</option>
+        <option name="trendDisplayMode">percent</option>
+        <option name="underLabel">seconds</option>
+        <option name="useColors">1</option>
+      </single>
+      <single>
+        <title>90th Perc. Run Time per Minute (s)</title>
+        <search base="reschedule_base">
+          <query>eval minute=mvrange(0, 60, interval_mins)
+| mvexpand minute
+| eval minute=minute+minute_group
+| where minute&lt;60
+| stats sum(run_time) as run_time by minute 
+| stats p90(run_time) as "90th Perc. Run Time per Minute"
+| eval _time=now()
+| append [search index=_audit sourcetype=audittrail fully_completed_search=true fully_completed_search provenance=scheduler 
+| rex field=search_id "t_(?&lt;scheduled_time&gt;\d+)_" 
+| eval minute=strftime(scheduled_time, "%M"), hour=strftime(scheduled_time, "%H") 
+| stats sum(total_run_time) as run_time by hour minute 
+| stats p90(run_time) as "90th Perc. Run Time per Minute"
+| eval _time=now()-86400 ]
+| sort _time</query>
+        </search>
+        <option name="colorBy">trend</option>
+        <option name="drilldown">none</option>
+        <option name="rangeColors">["0x53a051","0x0877a6","0xf8be34","0xf1813f","0xdc4e41"]</option>
+        <option name="refresh.display">progressbar</option>
+        <option name="showSparkline">0</option>
+        <option name="trendColorInterpretation">inverse</option>
+        <option name="trendDisplayMode">percent</option>
+        <option name="underLabel">seconds</option>
+        <option name="useColors">1</option>
+      </single>
+      <single>
+        <title>Average Run Time per Minute (s)</title>
+        <search base="reschedule_base">
+          <query>eval minute=mvrange(0, 60, interval_mins)
+| mvexpand minute
+| eval minute=minute+minute_group
+| where minute&lt;60
+| stats sum(run_time) as run_time by minute 
+| stats avg(run_time) as "Average Run Time per Minute"
+| eval _time=now()
+| append [search index=_audit sourcetype=audittrail fully_completed_search=true fully_completed_search provenance=scheduler 
+| rex field=search_id "t_(?&lt;scheduled_time&gt;\d+)_" 
+| eval minute=strftime(scheduled_time, "%M"), hour=strftime(scheduled_time, "%H") 
+| stats sum(total_run_time) as run_time by hour minute 
+| stats avg(run_time) as "Average Run Time per Minute"
+| eval _time=now()-86400 ]
+| sort _time</query>
+        </search>
+        <option name="colorBy">trend</option>
+        <option name="drilldown">none</option>
+        <option name="rangeColors">["0x53a051","0x0877a6","0xf8be34","0xf1813f","0xdc4e41"]</option>
+        <option name="refresh.display">progressbar</option>
+        <option name="showSparkline">0</option>
+        <option name="trendColorInterpretation">inverse</option>
+        <option name="trendDisplayMode">percent</option>
+        <option name="underLabel">seconds</option>
+        <option name="useColors">1</option>
+      </single>
+    </panel>
+  </row>
+  <row depends="$show_current$">
+    <panel>
+      <title>Current Schedule Distribution</title>
+      <chart>
+        <search base="current_base">
+          <query>$current_spl_tok$</query>
+        </search>
+        <option name="charting.axisLabelsY.majorUnit">50</option>
+        <option name="charting.axisTitleY.text">$proposed_y_axis_label$</option>
+        <option name="charting.chart">column</option>
+        <option name="charting.chart.stackMode">stacked</option>
+        <option name="charting.drilldown">none</option>
+        <option name="charting.legend.placement">none</option>
+        <option name="height">320</option>
+        <option name="refresh.display">progressbar</option>
+      </chart>
+    </panel>
+  </row>
+  <row depends="$show_proposed$">
+    <panel>
+      <title>Proposed Schedule Distribution</title>
+      <chart>
+        <search base="reschedule_base">
+          <query>$proposed_spl_tok$</query>
+        </search>
+        <option name="charting.axisLabelsY.majorUnit">50</option>
+        <option name="charting.axisTitleY.text">$proposed_y_axis_label$</option>
+        <option name="charting.chart">column</option>
+        <option name="charting.chart.stackMode">stacked</option>
+        <option name="charting.drilldown">none</option>
+        <option name="charting.legend.placement">none</option>
+        <option name="height">320</option>
+        <option name="refresh.display">progressbar</option>
+      </chart>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Proposed Schedule Details</title>
+      <table>
+        <search base="reschedule_base">
+          <query>fields title app run_time cron_schedule new_cron interval_mins count link
+| rename title as "Search Title" app as "App" run_time as "Peak Run Time (s)" cron_schedule as "Current Schedule" new_cron as "Proposed Schedule" interval_mins as "Interval Between Invocations (mins)" count as "Total Searches with Same Interval" link as "Curl Command to Commit Proposed Schedule"</query>
+        </search>
+        <option name="count">50</option>
+        <option name="drilldown">none</option>
+        <option name="refresh.display">progressbar</option>
+        <option name="rowNumbers">true</option>
+      </table>
+    </panel>
+  </row>
+</form>

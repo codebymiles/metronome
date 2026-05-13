@@ -1,0 +1,9 @@
+<nav>
+  <view name="metronome_preview" default="true"/>
+  <view name="metronome_commit" />
+  <collection label="Exclusions">
+    <view name="metronome_add_exclusion" />
+    <view name="metronome_exclusions" />
+  </collection>
+  <view name="search"/>
+</nav>

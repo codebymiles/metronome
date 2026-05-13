@@ -1,0 +1,60 @@
+<form version="1.1" theme="dark">
+  <label>View Exclusions</label>
+  <description>View Metronome exclusions.  Filters support use of comma-separated lists and wildcards.</description>
+  <fieldset submitButton="false" autoRun="true">
+    <input type="text" token="title_tok">
+      <label>Filter by Search Title</label>
+      <default>*</default>
+    </input>
+    <input type="text" token="app_tok">
+      <label>Filter by App</label>
+      <default>*</default>
+    </input>
+  </fieldset>
+  <row>
+    <panel>
+      <title>Total Exclusions</title>
+      <single>
+        <search>
+          <query>| inputlookup metronome_exclusions
+| search title IN ($title_tok$) app IN ($app_tok$)
+| stats count</query>
+          <earliest>-24h@h</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="drilldown">none</option>
+      </single>
+    </panel>
+    <panel>
+      <title>Apps with Exclusions</title>
+      <single>
+        <search>
+          <query>| inputlookup metronome_exclusions
+| search title IN ($title_tok$) app IN ($app_tok$)
+| stats dc(app) as count</query>
+          <earliest>-24h@h</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="drilldown">none</option>
+      </single>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Current Exclusions</title>
+      <table>
+        <search>
+          <query>| inputlookup metronome_exclusions
+| search title IN ($title_tok$) app IN ($app_tok$)
+| fields title app exclude
+| rename title as "Search Title" app as "App" exclude as "Exclude"</query>
+          <earliest>-60m@m</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="refresh.display">progressbar</option>
+        <option name="rowNumbers">true</option>
+      </table>
+    </panel>
+  </row>
+</form>

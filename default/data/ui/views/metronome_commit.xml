@@ -1,0 +1,77 @@
+<form version="1.1" theme="dark">
+  <label>Commit Schedule</label>
+  <description>Note: Committing may take several minutes, please be patient.</description>
+  <search id="reschedule_base">
+    <query>`metronome_rescheduler` | $run_type_tok$</query>
+    <earliest>$time_tok.earliest$</earliest>
+    <latest>$time_tok.latest$</latest>
+  </search>
+  <fieldset submitButton="true" autoRun="false">
+    <input type="time" token="time_tok" searchWhenChanged="false">
+      <label>Lookback Period</label>
+      <default>
+        <earliest>-4h@m</earliest>
+        <latest>now</latest>
+      </default>
+    </input>
+    <input type="dropdown" token="run_type_tok">
+      <label>Run Mode</label>
+      <choice value="reschedule dry_run=true">Dry Run</choice>
+      <choice value="reschedule dry_run=false">Commit</choice>
+      <default>reschedule dry_run=true</default>
+      <search>
+        <query>| makeresults</query>
+      </search>
+      <fieldForLabel>count</fieldForLabel>
+      <fieldForValue>count</fieldForValue>
+    </input>
+    <input type="dropdown" token="filter_tok" searchWhenChanged="true">
+      <label>Result Filter</label>
+      <choice value="search reschedule_message=*">All</choice>
+      <choice value="search NOT reschedule_message IN (&quot;success&quot;, &quot;validated row; no POST performed&quot;)">Issues</choice>
+      <search>
+        <query>| makeresults</query>
+      </search>
+      <fieldForLabel>count</fieldForLabel>
+      <fieldForValue>count</fieldForValue>
+      <default>search reschedule_message=*</default>
+    </input>
+  </fieldset>
+  <row>
+    <panel>
+      <title>Successful</title>
+      <single>
+        <search base="reschedule_base">
+          <query>search reschedule_message IN ("saved search rescheduled", "validated row; no POST performed") | stats count</query>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="refresh.display">preview</option>
+      </single>
+    </panel>
+    <panel>
+      <title>Issues</title>
+      <single>
+        <search base="reschedule_base">
+          <query>search reschedule_status IN ("error") | stats count</query>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="rangeColors">["0x53a051","0xf8be34","0xf1813f","0xdc4e41"]</option>
+        <option name="rangeValues">[0,30,100]</option>
+        <option name="refresh.display">preview</option>
+        <option name="useColors">1</option>
+      </single>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Result</title>
+      <table>
+        <search base="reschedule_base">
+          <query>$filter_tok$</query>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="refresh.display">preview</option>
+      </table>
+    </panel>
+  </row>
+</form>

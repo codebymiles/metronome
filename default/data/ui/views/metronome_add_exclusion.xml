@@ -1,0 +1,71 @@
+<form version="1.1" theme="dark">
+  <label>Add/Remove Exclusions</label>
+  <description>Add or remove an exclusion.  Wildcards are accepted in Search Titles and App names, which will cause all matching searches or apps to be excluded from rescheduling.  E.g., Title: *, App: my_app, will exclude all searches from my_app from being rescheduled.  Not case sensitive.</description>
+  <search id="exclusion_update">
+    <query>| inputlookup metronome_exclusions.csv
+| where NOT ($action_tok|s$="remove" AND title=$title_tok|s$ AND app=$app_tok|s$)
+| appendpipe [
+    | stats count
+    | where $action_tok|s$="add" AND len($title_tok|s$)&gt;0 AND len($app_tok|s$)&gt;0
+    | eval title=$title_tok|s$, app=$app_tok|s$, exclude=1
+    | fields title app exclude
+]
+| eval exclude=coalesce(exclude, 1)
+| table title app exclude
+| dedup title app
+| outputlookup metronome_exclusions.csv</query>
+  </search>
+  <fieldset submitButton="true" autoRun="false">
+    <input type="text" token="title_tok">
+      <label>Search Title</label>
+    </input>
+    <input type="text" token="app_tok">
+      <label>App</label>
+    </input>
+    <input type="dropdown" token="action_tok">
+      <label>Action</label>
+      <choice value="add">Add exclusion</choice>
+      <choice value="remove">Remove exclusion</choice>
+      <default>add</default>
+    </input>
+  </fieldset>
+  <row>
+    <panel>
+      <title>Exclusion Result</title>
+      <single>
+        <search base="exclusion_update">
+          <query>
+| stats count(eval(title=$title_tok|s$ AND app=$app_tok|s$)) as match_count
+| eval state=case(
+    len($title_tok|s$)=0 OR len($app_tok|s$)=0, "Enter both Search Title and App",
+    $action_tok|s$="add" AND match_count&gt;0, "Exclusion successfully added",
+    $action_tok|s$="remove" AND match_count=0, "Exclusion successfully removed",
+    $action_tok|s$="add" AND match_count=0, "Add failed",
+    $action_tok|s$="remove" AND match_count&gt;0, "Remove failed",
+    true(), "Unknown result"
+)
+| table state
+          </query>
+        </search>
+        <option name="field">state</option>
+        <option name="refresh.display">progressbar</option>
+      </single>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Current Exclusions</title>
+      <table>
+        <search base="exclusion_update">
+          <query>
+| fields title app exclude
+| sort title app
+          </query>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="refresh.display">progressbar</option>
+        <option name="rowNumbers">true</option>
+      </table>
+    </panel>
+  </row>
+</form>

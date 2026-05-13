@@ -1,0 +1,16 @@
+{
+  "schemaVersion": "2.0.0",
+  "info": {
+    "id": {
+      "name": "metronome",
+      "version": "0.1.0"
+    },
+    "title": "Metronome",
+    "description": "Balances scheduled search load by proposing and implementing optimised cron schedules.",
+    "author": [
+      {
+        "name": "Miles Tulett"
+      }
+    ]
+  }
+}

@@ -1,0 +1,6 @@
+title,app,exclude
+"*","Splunk_SA_CIM",1
+"*","splunk_monitoring_console",1
+"*","splunk_rapid_diag",1
+"*","splunk_instrumentation",1
+"*","splunk-rolling-upgrade",1
